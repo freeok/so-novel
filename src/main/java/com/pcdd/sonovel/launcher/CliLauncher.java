@@ -1,7 +1,10 @@
 package com.pcdd.sonovel.launcher;
 
+import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.lang.Assert;
 import cn.hutool.core.lang.Console;
+import cn.hutool.core.util.StrUtil;
+import com.pcdd.sonovel.actions.CliBatchDownloadAction;
 import com.pcdd.sonovel.core.AppConfigLoader;
 import com.pcdd.sonovel.core.Crawler;
 import com.pcdd.sonovel.model.AppConfig;
@@ -11,6 +14,9 @@ import com.pcdd.sonovel.model.SearchResult;
 import com.pcdd.sonovel.parser.BookParser;
 import com.pcdd.sonovel.utils.SourceUtils;
 import picocli.CommandLine;
+
+import java.io.File;
+import java.util.List;
 
 import static org.fusesource.jansi.AnsiRenderer.render;
 
@@ -29,6 +35,10 @@ public class CliLauncher implements Runnable {
 
     @CommandLine.Option(names = {"--url", "-u"}, description = "书籍详情页链接")
     String bookUrl;
+    @CommandLine.Option(names = {"--file", "-f"}, description = "批量书单文件，每行：书名 作者（作者可空）")
+    String bookFile;
+    @CommandLine.Option(names = {"--source", "-s"}, description = "指定书源 ID（配合 -f 使用）")
+    Integer sourceId;
     @CommandLine.Option(names = {"--ext", "-e"}, description = "下载格式，可选值：txt|epub|html|pdf，默认 epub", defaultValue = "epub")
     String extName;
 
@@ -39,8 +49,22 @@ public class CliLauncher implements Runnable {
      */
     @Override
     public void run() {
-        Assert.notEmpty(bookUrl, "书籍详情页链接不能为空！");
+        Assert.isTrue(StrUtil.isNotEmpty(bookUrl) || StrUtil.isNotEmpty(bookFile),
+                "书籍详情页链接或批量书单文件不能为空！");
+        Assert.isTrue(!(StrUtil.isNotEmpty(bookUrl) && StrUtil.isNotEmpty(bookFile)),
+                "--url 与 --file 不能同时使用！");
         Assert.isTrue(extName.matches("(?i)(txt|epub|html|pdf)"), "下载格式不合法！可选值：txt|epub|html|pdf");
+
+        if (StrUtil.isNotEmpty(bookFile)) {
+            File file = new File(bookFile);
+            Assert.isTrue(file.exists(), "书单文件不存在：{}", bookFile);
+            List<CliBatchDownloadAction.BookLine> books =
+                    CliBatchDownloadAction.parseLines(FileUtil.readUtf8Lines(file));
+            Assert.notEmpty(books, "书单文件为空或格式不正确！");
+            Console.log("批量下载：{} 本，书单：{}，格式：{}", books.size(), file.getAbsolutePath(), extName);
+            new CliBatchDownloadAction(APP_CONFIG, sourceId, extName).execute(books);
+            return;
+        }
 
         Console.log("下载链接: {}，下载格式: {}", bookUrl, extName);
 
